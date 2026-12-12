@@ -1,0 +1,8 @@
+{
+  "name": "autofit",
+  "version": "0.2.0",
+  "description": "Run resumable, approval-gated TabPFN experiments with ChatGPT sign-in.",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "requires_local_executor": true
+}

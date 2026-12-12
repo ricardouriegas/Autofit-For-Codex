@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "autofit": {
+      "type": "stdio",
+      "command": "sh",
+      "args": ["${PLUGIN_ROOT}/hooks/codex_mcp_server.sh", "${PLUGIN_ROOT}", "${PLUGIN_DATA}"],
+      "cwd": "${PLUGIN_ROOT}"
+    },
+    "tabpfn-docs": {
+      "type": "http",
+      "url": "https://docs.priorlabs.ai/mcp"
+    }
+  }
+}
