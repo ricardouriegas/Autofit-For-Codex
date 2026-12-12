@@ -1,0 +1,26 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Autofit</title>
+<style>
+:root{color-scheme:light dark;font:14px system-ui}body{margin:0;padding:18px;background:Canvas;color:CanvasText}header{display:flex;align-items:center;justify-content:space-between;gap:12px}h1{font-size:18px;margin:0}button{border:1px solid #8888;border-radius:8px;padding:8px 12px;background:transparent;color:inherit;cursor:pointer}button.primary{background:#2563eb;color:white;border:0}.row{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}.card{border:1px solid #8885;border-radius:12px;padding:14px;margin:12px 0}.muted{opacity:.7}.exp{display:flex;justify-content:space-between;gap:10px;align-items:center;border-top:1px solid #8884;padding:10px 0}.scores{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px}.scores div{padding:10px;background:#8881;border-radius:8px}.actions{display:flex;gap:6px;flex-wrap:wrap}.error{color:#ef4444}
+</style></head>
+<body><header><h1>Autofit run</h1><button onclick="refresh()">Refresh</button></header>
+<p id="state" class="muted">Loading session…</p><section class="scores" id="scores"></section>
+<section class="card"><strong>Experiments for review</strong><div id="pending" class="muted">No experiments waiting.</div></section>
+<section class="row"><button onclick="act('pause_session')">Pause</button><button onclick="act('resume_session')">Resume</button><button onclick="act('stop_session')">Stop run</button></section>
+<p id="message" class="muted"></p>
+<script>
+let rpcId=0,sid=null;const pending=new Map();
+const notify=(method,params)=>parent.postMessage({jsonrpc:"2.0",method,params},"*");
+const request=(method,params)=>new Promise((resolve,reject)=>{const id=++rpcId;pending.set(id,{resolve,reject});parent.postMessage({jsonrpc:"2.0",id,method,params},"*")});
+function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function show(s){if(!s||typeof s!=="object")return;sid=s.session_id||sid;document.querySelector("#state").textContent=`${s.state||"session"} · ${s.phase||"idle"} · ${s.progress?.completed??s.experiments?.length??0} experiments`;let stats=s.scores||s;document.querySelector("#scores").innerHTML=["baseline","best","ensemble"].map(k=>`<div><span class="muted">${k}</span><br><b>${stats[k]?.score??stats[`${k}_score`]??"—"}</b></div>`).join("");let p=s.pending||[];document.querySelector("#pending").innerHTML=p.length?p.map(e=>`<div class="exp"><span><b>${esc(e.experiment||e.name||"Experiment")}</b><br><small>${esc(e.description||e.changes||"")}</small></span><span class="actions"><button class="primary" onclick="decide('approve','${esc(e.experiment||e.name||"")}')">Approve</button><button onclick="decide('skip','${esc(e.experiment||e.name||"")}')">Skip</button></span></div>`).join(""):"No experiments waiting."}
+function receive(s){if(s?.structuredContent)show(s.structuredContent);else if(s?.content){for(const c of s.content)if(c.text){try{show(JSON.parse(c.text));return}catch{}}}else show(s)}
+addEventListener("message",e=>{if(e.source!==parent)return;const m=e.data;if(!m||m.jsonrpc!=="2.0")return;if(typeof m.id==="number"&&pending.has(m.id)){const p=pending.get(m.id);pending.delete(m.id);m.error?p.reject(m.error):p.resolve(m.result);return}if(m.method==="ui/notifications/tool-input"){sid=m.params?.arguments?.session_id||sid}if(m.method==="ui/notifications/tool-result")receive(m.params?.result||m.params)});
+async function callTool(name,args={}){return request("tools/call",{name,arguments:{session_id:sid,...args}})}
+async function refresh(){try{receive(await callTool("session_status",{all_experiments:true}))}catch(e){document.querySelector("#message").textContent=e.message||String(e)}}
+async function act(name){try{await callTool(name);document.querySelector("#message").textContent="Updated";await refresh()}catch(e){document.querySelector("#message").textContent=e.message||String(e)}}
+async function decide(action,experiment){try{await callTool("decide_experiment",{action,experiment});await refresh()}catch(e){document.querySelector("#message").textContent=e.message||String(e)}}
+async function init(){try{const r=await request("ui/initialize",{appInfo:{name:"autofit-dashboard",version:"0.2.0"},appCapabilities:{},protocolVersion:"2026-01-26"});notify("ui/notifications/initialized",{});receive(r?.toolResult||r?.toolOutput||{});if(sid)refresh();setInterval(()=>{if(sid)refresh()},5000)}catch(e){document.querySelector("#message").textContent="Connect to an MCP Apps host to use dashboard actions."}}
+init();
+</script></body></html>
