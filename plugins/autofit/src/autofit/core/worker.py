@@ -64,9 +64,7 @@ def write_runner(working_dir: str | Path) -> Path:
 def command_timeout_seconds() -> float:
     """The time limit of the agent's command the experiment runs in."""
     return float(
-        os.environ.get(
-            "AUTOFIT_BASH_TIMEOUT_SECONDS", _DEFAULT_COMMAND_TIMEOUT_SECONDS
-        )
+        os.environ.get("AUTOFIT_BASH_TIMEOUT_SECONDS", _DEFAULT_COMMAND_TIMEOUT_SECONDS)
     )
 
 

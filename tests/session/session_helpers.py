@@ -128,9 +128,7 @@ def release_host_locks() -> None:
         _HELD_LOCKS.pop().close()
 
 
-def _no_agent(
-    *, working_dir: str, max_iterations: int, **kwargs: object
-) -> None:
+def _no_agent(*, working_dir: str, max_iterations: int, **kwargs: object) -> None:
     """Make deterministic copies of the baseline without launching an agent."""
     work = Path(working_dir)
     sessions = [d for d in work.glob("experiments*") if (d / "_budget.json").exists()]
@@ -169,6 +167,16 @@ def _no_agent(
         records.append(record)
 
 
+def _test_credentials(**kwargs: object) -> dict[str, object]:
+    """Stand in for ChatGPT auth in tests that never run the agent worker."""
+    return {"access_token": "test-token"}
+
+
+def _test_auth_status() -> dict[str, object]:
+    """Report a fake connected account without reading the OS keychain."""
+    return {"state": "connected", "email": "autofit-tests@example.invalid"}
+
+
 def read_events(session_dir: Path, etype: str | None = None) -> list[dict]:
     """The session's events.jsonl, optionally of one type."""
     lines = (session_dir / "events.jsonl").read_text().splitlines()
@@ -199,6 +207,7 @@ class HostHarness:
 
     def __init__(self, session_dir: Path) -> None:
         """Start a host on `session_dir` that hands this harness every event."""
+        import autofit.chatgpt_auth as chatgpt_auth
         from autofit import hooks
         from autofit.core import autofit as autofit_module
         from autofit.session.host import Host
@@ -207,6 +216,10 @@ class HostHarness:
         # orchestration. Keep the live Codex worker out of those tests.
         self._old_agent_runner = autofit_module.run_agent_loop
         autofit_module.run_agent_loop = _no_agent
+        self._old_credentials = chatgpt_auth.credentials
+        self._old_auth_status = chatgpt_auth.status
+        chatgpt_auth.credentials = _test_credentials
+        chatgpt_auth.status = _test_auth_status
 
         session_dir.mkdir(parents=True, exist_ok=True)
         self.host = Host(session_dir, session_dir.name)
@@ -260,6 +273,9 @@ class HostHarness:
         self.host.close()
         hooks.reset()
         self.host.events_log.close()
+        import autofit.chatgpt_auth as chatgpt_auth
         from autofit.core import autofit as autofit_module
 
         autofit_module.run_agent_loop = self._old_agent_runner
+        chatgpt_auth.credentials = self._old_credentials
+        chatgpt_auth.status = self._old_auth_status

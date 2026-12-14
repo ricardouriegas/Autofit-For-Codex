@@ -322,7 +322,7 @@ def render_live(
         '<div class="panel" style="display:flex;flex-direction:column;gap:10px">'
         '<div class="eyebrow mono">Agent usage</div>'
         '<div class="small muted">Uses your eligible ChatGPT plan allowance or credits. '
-        f'{usage}</div></div>'
+        f"{usage}</div></div>"
         f'<div style="border-top:1px solid #cfcfe3;padding-top:16px;display:flex;flex-direction:column;gap:8px">'
         '<div class="eyebrow mono">Steer it</div>'
         '<div class="small muted">Tell your assistant what you know, or run:</div>'

@@ -9,9 +9,7 @@ def with_counts(groups: list[dict], facts: dict) -> list[dict]:
     result = []
     for group in groups:
         members = [
-            by_id[name]
-            for name in group.get("experiments") or []
-            if name in by_id
+            by_id[name] for name in group.get("experiments") or [] if name in by_id
         ]
         result.append(
             {

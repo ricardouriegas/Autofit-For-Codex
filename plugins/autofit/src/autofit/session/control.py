@@ -2320,6 +2320,8 @@ _ENDED = {
     "turn_limit": "the agent reached its turn limit",
     "agent_finished": "the agent finished",
 }
+
+
 def _setup(meta: dict, progress: AutofitProgress) -> dict:
     """How the session was set up: task, metric, cross-validation, data, agent.
 
