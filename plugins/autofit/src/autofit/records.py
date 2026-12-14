@@ -2,7 +2,7 @@
 
 One place for what the report, the leaderboard and the progress snapshot all
 read, so they agree on what a session holds and which way its metric points.
-It imports nothing heavy: the CLI and the sidebar's reads load it.
+It imports nothing heavy: the CLI and dashboard status requests load it.
 """
 
 from __future__ import annotations

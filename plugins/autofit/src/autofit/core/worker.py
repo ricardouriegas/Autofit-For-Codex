@@ -26,7 +26,7 @@ from pathlib import Path
 from types import ModuleType
 
 _ERROR_CHARS = 500  # of a failed script's error, kept in its record
-_DEFAULT_BASH_TIMEOUT_SECONDS = 60 * 60
+_DEFAULT_COMMAND_TIMEOUT_SECONDS = 60 * 60
 
 
 RUNNER_NAME = "run.py"
@@ -61,10 +61,12 @@ def write_runner(working_dir: str | Path) -> Path:
     return path
 
 
-def _run_timeout() -> float:
+def command_timeout_seconds() -> float:
     """The time limit of the agent's command the experiment runs in."""
     return float(
-        os.environ.get("AUTOFIT_BASH_TIMEOUT_SECONDS", _DEFAULT_BASH_TIMEOUT_SECONDS)
+        os.environ.get(
+            "AUTOFIT_BASH_TIMEOUT_SECONDS", _DEFAULT_COMMAND_TIMEOUT_SECONDS
+        )
     )
 
 
@@ -226,7 +228,9 @@ def _run(train_py: str) -> int:
         return 1
     # The wait takes at most half the bash ceiling, so an experiment let go late
     # still has the other half to run.
-    message = steering.gate(train_py, timeout_s=max(60.0, _run_timeout() / 2))
+    message = steering.gate(
+        train_py, timeout_s=max(60.0, command_timeout_seconds() / 2)
+    )
     if message is not None:
         # Not run and not recorded: a skipped or held experiment uses no budget.
         print(message, flush=True)
@@ -263,7 +267,7 @@ def _unshadow_package() -> None:
 
 def main(argv: list[str]) -> int:
     """CLI entry: run the experiment script named last in `argv`."""
-    os.environ[EXPERIMENT_DEADLINE_ENV] = str(time.time() + _run_timeout())
+    os.environ[EXPERIMENT_DEADLINE_ENV] = str(time.time() + command_timeout_seconds())
     _unshadow_package()
     return _run(argv[-1])
 

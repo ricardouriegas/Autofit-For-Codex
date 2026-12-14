@@ -453,11 +453,6 @@ evaluate(
 '''
 
 
-_CLAUDE_MD_TEMPLATE = """\
-Read and follow the instructions in `program.md` before doing anything else.
-"""
-
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -1035,14 +1030,13 @@ def setup_working_directory(
     elif metric in LOWER_IS_BETTER:
         metric_direction = " (lower is better)"
 
-    from autofit.core.agent import BASH_TIMEOUT_SECONDS
-    from autofit.core.worker import RUNNER_NAME, write_runner
+    from autofit.core.worker import RUNNER_NAME, command_timeout_seconds, write_runner
 
     write_runner(working_dir)
     session_rel = Path(session_dir).name
     run_step = (
         f"3. Run it synchronously with the Bash tool, without a `timeout` (the "
-        f"default already waits {BASH_TIMEOUT_SECONDS // 60} minutes):\n"
+        f"default already waits {int(command_timeout_seconds() // 60)} minutes):\n"
         f"   `python {RUNNER_NAME} {session_rel}/NNN_<name>/train.py`\n"
         f"   - That path is the script you just wrote, relative to this "
         f"working directory — pass it exactly in that short form.\n"
@@ -1080,7 +1074,6 @@ def setup_working_directory(
         row_rule=_TEST_SET_RULE if test_set else _ROW_RULE,
     )
     (working_dir / "program.md").write_text(program_md)
-    (working_dir / "CLAUDE.md").write_text(_CLAUDE_MD_TEMPLATE)
 
     guidance_src = Path(__file__).parent / "guidance"
     guidance_dst = working_dir / "guidance"

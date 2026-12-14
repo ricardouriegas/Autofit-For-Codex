@@ -93,8 +93,8 @@ def start(
 ) -> dict:
     """The sign-in's first half: a code, the browser opened, and the link and code.
 
-    For a caller that shows the link and code before it waits, as `/af login` and
-    Claude do: `finish` then waits for the approval. The code waits in
+    For a caller that shows the link and code before it waits, `finish` then
+    waits for the approval. The code waits in
     `pending_file`, readable by the user alone, until `finish` takes it.
     """
     if not force and (already := _already_signed_in()):

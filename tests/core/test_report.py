@@ -4,12 +4,11 @@ import json
 from pathlib import Path
 
 import numpy as np
-import pytest
 
-from autofit.core.report import add_text, save_report
+from autofit.core.report import save_report
 from autofit.core.report_facts import build_facts
 from autofit.core.report_html import render_html, scores_chart
-from autofit.core.report_text import check_text, numbers_in, write_text
+from autofit.core.report_template import template_text
 from autofit.records import change_text
 
 TEMPLATE = "from sklearn.pipeline import Pipeline\nmodel = make_model()\n"
@@ -256,270 +255,9 @@ def test__facts__a_script_outside_the_session__not_read(tmp_path: Path) -> None:
     assert "SECRET" not in json.dumps(facts)
 
 
-def _good_text(facts: dict) -> dict:
-    return {
-        "summary": [
-            "The baseline scored 0.8000. The best experiment, 002_ratio, scored "
-            "0.8200, +0.0200 (2.5% better).",
-            "The final ensemble scored 0.8400, 5.0% better; 002_ratio holds 75% of it.",
-        ],
-        "groups": [
-            {
-                "title": "Ratios",
-                "line": "Divide one column by another.",
-                "experiments": ["002_ratio", "004_ratio_bins"],
-            },
-            {"title": "Ids", "line": "Use the id column.", "experiments": ["003_bad"]},
-        ],
-    }
-
-
-def test__check_text__good_text_passes(tmp_path: Path) -> None:
-    facts = build_facts(_churn(tmp_path))
-
-    assert check_text(_good_text(facts), facts) == []
-
-
-def test__check_text__computed_numbers_judging_words_and_groups_fail(
-    tmp_path: Path,
-) -> None:
-    facts = build_facts(_churn(tmp_path))
-    text = _good_text(facts)
-    text["summary"][0] += " That is 0.0300 more, a significant gain."
-    text["groups"][1]["experiments"] = ["002_ratio"]
-
-    problems = check_text(text, facts)
-
-    assert any("numbers not in the facts: 0.03" in p for p in problems)
-    assert any("judge" in p and "significant" in p for p in problems)
-    assert any("in no group: 003_bad" in p for p in problems)
-    assert any("more than one group: 002_ratio" in p for p in problems)
-
-
-def test__check_text__a_flipped_sign_or_a_changed_unit_fails(tmp_path: Path) -> None:
-    facts = build_facts(_churn(tmp_path))
-    flipped = _good_text(facts)
-    flipped["summary"][1] = "The final ensemble scored 0.8400 (-5.0%)."
-    unit = _good_text(facts)
-    unit["summary"][1] = "The final ensemble scored 0.84%."
-    unsigned = _good_text(facts)
-    unsigned["summary"][1] = "The final ensemble scored 0.84, 5% better."
-
-    dropped = _good_text(facts)
-    dropped["summary"][0] = "004_ratio_bins scored 0.7900, a change of 1.3%."
-    turned = _good_text(facts)
-    turned["summary"][0] = "004_ratio_bins scored 0.7900, 1.3% better."
-    worse = _good_text(facts)
-    worse["summary"][0] = "004_ratio_bins scored 0.7900, 1.3% worse."
-
-    assert any("-5%" in p for p in check_text(flipped, facts))
-    assert any("0.84%" in p for p in check_text(unit, facts))
-    assert check_text(unsigned, facts) == []
-    # A minus is never dropped: the fact is 1.3% worse.
-    assert any("1.3%" in p for p in check_text(dropped, facts))
-    assert any("+1.3%" in p for p in check_text(turned, facts))
-    assert check_text(worse, facts) == []
-    signed = _good_text(facts)
-    signed["summary"][1] = "The final ensemble scored 0.8400, +5.0% worse."
-    assert any("+5.0% worse" in p for p in check_text(signed, facts))
-
-
-def test__check_text__lower_is_better__a_difference_keeps_its_sign_unless_better(
-    tmp_path: Path,
-) -> None:
-    session = _session(
-        tmp_path,
-        [
-            _ok("001_baseline", 10.0, "Baseline"),
-            _ok("002_logs", 9.0, "Logs"),
-            _ok("003_bins", 12.7, "Bins"),
-        ],
-        metric="rmse",
-        greater_is_better=False,
-    )
-    facts = build_facts(session, task="regression")
-
-    def summary(line: str) -> dict:
-        return {
-            "summary": [line],
-            "groups": [
-                {
-                    "title": "All",
-                    "line": "Two ideas.",
-                    "experiments": ["002_logs", "003_bins"],
-                }
-            ],
-        }
-
-    # 002 is -1.00 (10.0% better): "fell by 1.00" is right.
-    assert check_text(summary("002_logs lowered the RMSE by 1.00."), facts) == []
-    # 003 is +2.70 (27.0% worse): a bare 2.70 would read as a gain.
-    flipped = summary("003_bins scored 12.70, an RMSE 2.70 better than 10.00.")
-    assert any("not in the facts: 2.7" in p for p in check_text(flipped, facts))
-    assert check_text(summary("003_bins raised the RMSE by +2.70."), facts) == []
-
-
-def test__check_text__a_judging_word_fails_even_from_a_description(
-    tmp_path: Path,
-) -> None:
-    facts = build_facts(_churn(tmp_path))
-    facts["experiments"][1]["description"] = "A small change with a significant gain"
-    text = _good_text(facts)
-    text["groups"][0]["line"] = "A significant gain."
-
-    assert any("significant" in p for p in check_text(text, facts))
-
-
-def test__check_text__a_hyphenated_compound__not_a_judging_word(
-    tmp_path: Path,
-) -> None:
-    facts = build_facts(_churn(tmp_path))
-    compound = _good_text(facts)
-    compound["groups"][0]["line"] = "Mark small-value columns as categories."
-    judged = _good_text(facts)
-    judged["summary"][1] += " That gain is small but real."
-
-    assert check_text(compound, facts) == []
-    assert any("judge" in p and "small" in p for p in check_text(judged, facts))
-
-
-def test__numbers_in__sign_and_unit_kept_precision_not() -> None:
-    assert numbers_in("+2.50% of 7,043 rows, 009_x, v2 and −1.5") == {
-        "+2.5%",
-        "7043",
-        "9",
-        "-1.5",
-    }
-
-
-def test__write_text__model_text_that_passes__used_with_its_cost(
-    tmp_path: Path,
-) -> None:
-    facts = build_facts(_churn(tmp_path))
-    calls = []
-
-    def complete(
-        system: str, prompt: str, model: str, timeout: float
-    ) -> tuple[str, float]:
-        calls.append(prompt)
-        return "```json\n" + json.dumps(_good_text(facts)) + "\n```", 0.03
-
-    text = write_text(facts, model="claude-sonnet-5-5", complete=complete)
-
-    assert text["source"] == "llm" and text["model"] == "claude-sonnet-5-5"
-    assert text["cost_usd"] == pytest.approx(0.03) and len(calls) == 1
-    assert text["numbers_checked"] > 0
-    # The facts reach the model fenced, and with no rows of data.
-    assert "<data-" in calls[0] and "002_ratio" in calls[0]
-
-
-def test__write_text__fails_the_check_twice__template_with_the_reason(
-    tmp_path: Path,
-) -> None:
-    facts = build_facts(_churn(tmp_path))
-    bad = _good_text(facts)
-    bad["summary"] = ["A promising result: 0.9999."]
-    prompts = []
-
-    def complete(
-        system: str, prompt: str, model: str, timeout: float
-    ) -> tuple[str, float]:
-        prompts.append(prompt)
-        return json.dumps(bad), 0.01
-
-    text = write_text(facts, model="claude-sonnet-5-5", complete=complete)
-
-    assert text["source"] == "template" and len(prompts) == 2
-    assert "could not be used" in prompts[1] and "0.9999" in prompts[1]
-    assert "did not pass the check" in text["note"]
-    assert text["cost_usd"] == pytest.approx(0.02)
-    assert [g["title"] for g in text["groups"]] == [
-        "Better than the baseline",
-        "Not better than the baseline",
-        "Failed",
-    ]
-
-
-def test__write_text__model_cannot_be_called__template(tmp_path: Path) -> None:
-    facts = build_facts(_churn(tmp_path))
-
-    def complete(
-        system: str, prompt: str, model: str, timeout: float
-    ) -> tuple[str, float]:
-        raise RuntimeError("claude not found")
-
-    text = write_text(facts, model="claude-sonnet-5-5", complete=complete)
-
-    assert text["source"] == "template" and "claude not found" in text["note"]
-
-
-def test__write_text__a_reply_of_the_wrong_shape__retried_then_template(
-    tmp_path: Path,
-) -> None:
-    facts = build_facts(_churn(tmp_path))
-    replies = [json.dumps({"summary": 42, "groups": "x"}), "not json at all"]
-
-    def complete(
-        system: str, prompt: str, model: str, timeout: float
-    ) -> tuple[str, float]:
-        return replies.pop(0), 0.0
-
-    text = write_text(facts, model="m", complete=complete)
-
-    assert text["source"] == "template" and replies == []
-    assert "not a JSON object" in text["note"]
-
-
-def test__write_text__the_deadline_covers_the_retry(tmp_path: Path) -> None:
-    import time
-
-    facts = build_facts(_churn(tmp_path))
-    timeouts = []
-
-    def complete(
-        system: str, prompt: str, model: str, timeout: float
-    ) -> tuple[str, float]:
-        timeouts.append(timeout)
-        time.sleep(0.6)
-        return "{}", 0.0
-
-    text = write_text(facts, model="m", complete=complete, deadline_s=1.5)
-
-    assert len(timeouts) == 1 and timeouts[0] <= 1.5
-    assert "no time left" in text["note"]
-
-
-def test__add_text__the_saved_page_gets_the_models_text(tmp_path: Path) -> None:
-    session = _churn(tmp_path)
-    out = tmp_path / "project" / "autofit-report-ab12cd.html"
-    save_report(session, out)
-    facts = json.loads((session / "report_facts.json").read_text())
-
-    def complete(
-        system: str, prompt: str, model: str, timeout: float
-    ) -> tuple[str, float]:
-        return json.dumps(_good_text(facts)), 0.02
-
-    text = add_text(session, out, model="claude-sonnet-5-5", complete=complete)
-
-    saved = json.loads((session / "report_facts.json").read_text())
-    assert text["source"] == "llm" and saved["text"]["source"] == "llm"
-    assert "written by claude-sonnet-5-5" in out.read_text()
-    assert saved["text"]["groups"][0]["tried"] == 2
-
-
-def test__report_model_id__any_claude_model_not_only_the_agents() -> None:
-    from autofit.core.report_text import report_model_id
-
-    assert report_model_id("claude-sonnet-5-5") == "claude-sonnet-5-5"
-    assert report_model_id("anthropic/claude-haiku-5-5") == "claude-haiku-5-5"
-    with pytest.raises(ValueError, match="Claude model"):
-        report_model_id("gpt-6")
-
-
 def test__render_html__sections_and_agent_text_escaped(tmp_path: Path) -> None:
     facts = build_facts(_churn(tmp_path), labels={"session_id": "ab12cd"})
-    facts["text"] = write_text(facts, model=None)
+    facts["text"] = template_text(facts)
 
     page = render_html(facts)
 
@@ -555,7 +293,7 @@ def test__save_report__page_and_facts__no_markdown(tmp_path: Path) -> None:
     session = _churn(tmp_path)
     out = tmp_path / "project" / "autofit-report-ab12cd.md"  # an old session's path
 
-    path = save_report(session, out, text_model=None)
+    path = save_report(session, out)
 
     assert path == out.with_suffix(".html") and path.is_file()
     assert not out.exists() and not (session / "report.md").exists()
@@ -601,7 +339,7 @@ def test__facts__user_chose_single_model__final_is_the_best_alone(
     steering.write_control(session.parent, ensemble={"single": True})
 
     facts = build_facts(session)
-    facts["text"] = write_text(facts, model=None)
+    facts["text"] = template_text(facts)
     page = render_html(facts)
     ensemble_page = render_html(
         {**build_facts(_churn(tmp_path / "e")), "text": facts["text"]}

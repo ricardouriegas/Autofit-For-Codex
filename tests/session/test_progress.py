@@ -48,9 +48,7 @@ def test__build_progress__rows_best_and_ensemble(tmp_path: Path) -> None:
         _record(s, 4, "broken", None),
         _record(s, 5, "drop_flags", 0.829, score_ensemble=0.835),
     ]
-    p = build_progress(
-        _session(tmp_path, records), session_id="x", phase="agent", llm_cost_usd=0.06
-    )
+    p = build_progress(_session(tmp_path, records), session_id="x", phase="agent")
 
     assert [r.number for r in p.experiments] == [1, 2, 3, 4, 5]
     assert [r.setup for r in p.experiments] == [True, True, False, False, False]
@@ -63,7 +61,6 @@ def test__build_progress__rows_best_and_ensemble(tmp_path: Path) -> None:
     # Better than the baseline, best or not; none for the baseline and a failure.
     assert [r.beats_baseline for r in p.experiments] == [None, True, True, None, True]
     assert p.n_done == 5
-    assert p.usage.llm_cost_usd == 0.06
 
 
 def test__build_progress__lower_is_better__beats_baseline_by_the_metric(

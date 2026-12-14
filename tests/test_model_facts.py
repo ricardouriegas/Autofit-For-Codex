@@ -18,11 +18,11 @@ from autofit.core.models import (
     N_ESTIMATORS,
 )
 from autofit.core.prompt import _PORTFOLIO_PREPROCESS_TRANSFORMS
-from tests.plugin_install import PLUGIN, ROOT
+ROOT = Path(__file__).resolve().parents[1]
+PLUGIN = ROOT / "plugins" / "autofit"
 
 GUIDANCE = PLUGIN / "src" / "autofit" / "core" / "guidance" / "tabpfn.md"
 SKILL = PLUGIN / "skills" / "autofit" / "SKILL.md"
-LARGE_SCENARIO = ROOT / "qa" / "scenarios" / "large.md"
 
 _N = r"(\d[\d,]*)"
 
@@ -81,9 +81,7 @@ def test__docs__model_facts__are_the_models(pattern: str, value: int) -> None:
     assert set(in_guidance + in_skill) == {value}, pattern
 
 
-@pytest.mark.parametrize(
-    "path", [GUIDANCE, SKILL, LARGE_SCENARIO], ids=lambda p: p.name
-)
+@pytest.mark.parametrize("path", [GUIDANCE, SKILL], ids=lambda p: p.name)
 def test__docs__model_name__is_the_models(path: Path) -> None:
     assert set(re.findall(_MODEL_NAME, path.read_text())) == {MODEL_NAME}
 

@@ -35,7 +35,7 @@ REGRESSION_OUTPUT_TYPE = {
 OUTPUT_TYPES = ("mean", "median")
 
 
-# Metric ids as people say them (the sidebar's METRIC_NAMES says the same).
+# Metric ids as people say them (the dashboard's METRIC_NAMES says the same).
 DISPLAY_NAMES = {
     "accuracy": "accuracy",
     "f1_macro": "F1 (macro)",

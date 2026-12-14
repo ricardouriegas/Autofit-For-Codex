@@ -470,7 +470,7 @@ def _ask(work_dir: Path, train_py: Path, deadline: float) -> str | None:
 def _from_user(text: str) -> str:
     """The user's decision, signed with the run's steering code when there is one.
 
-    The agent follows only messages that carry the code (`core.agent._rules`); the
+    The agent follows only messages that carry the code; the
     agent loop hands the code to `run.py` in `STEER_CODE_ENV`.
     """
     code = os.environ.get(STEER_CODE_ENV)

@@ -1,4 +1,4 @@
-# Ruff for the whole repository: the plugin (plugins/autofit), tests/ and qa/.
+# Ruff for the whole repository: the plugin (plugins/autofit) and tests/.
 # The version must be the same as in plugins/autofit/pyproject.toml.
 required-version = "==0.15.13"
 force-exclude = true

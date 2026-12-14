@@ -1,7 +1,4 @@
-"""Autofit: an autonomous ML experiment iteration framework.
-
-Runs on the TabPFN API with Claude Code as the agent.
-"""
+"""Autofit: an autonomous ML experiment iteration framework for Codex."""
 
 from autofit.core.autofit import Autofit
 from autofit.core.data import load_table

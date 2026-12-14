@@ -308,7 +308,6 @@ def start(
     context: str | None = None,
     approval: bool = True,
     config: dict | None = None,
-    max_cost_usd: float | None = None,
     audience: str | None = None,
     drop_columns: list[str] | None = None,
     scripts: list[str] | None = None,
@@ -339,8 +338,9 @@ def start(
     experiments' `train.py` files: each is copied into the session as
     `earlier/<experiment>.py`, and the agent is told to start from them. When the
     fit ends, the report goes to `report_dir` as `autofit-report-<session>.html`
-    (default: the Claude Code project, `$CLAUDE_PROJECT_DIR`, else the current
-    folder), and to the session folder as `report.html`. A start the host refuses
+    (default: `AUTOFIT_PROJECT_DIR` or the current folder), and to the session
+    folder as `report.html`.
+    A start the host refuses
     (bad data or settings) leaves no session behind.
 
     `warnings` names the files and folders `context` points to outside the
@@ -388,11 +388,12 @@ def start(
                 "context": context,
                 "scripts": earlier,
                 "approval": approval,
-                "max_cost_usd": max_cost_usd,
                 "audience": audience,
                 "report_dir": str(
                     Path(
-                        report_dir or os.environ.get("CLAUDE_PROJECT_DIR") or Path.cwd()
+                        report_dir
+                        or os.environ.get("AUTOFIT_PROJECT_DIR")
+                        or Path.cwd()
                     )
                     .expanduser()
                     .resolve()
@@ -458,33 +459,6 @@ def start(
         "warnings": warnings,
         "text": text,
     }
-
-
-def _claude_line(account: str | None, model: str | None) -> str | None:
-    """What the agent's Claude use costs, worded for who pays for it."""
-    low_high = _CLAUDE_USD_PER_EXPERIMENT.get(str(model))
-    if low_high is None:
-        return None
-    usd = f"${low_high[0]:.2f} to ${low_high[1]:.2f} an experiment"
-    if account == "plan":
-        # No dollars: they would be the use at API prices, not what the plan costs.
-        line = (
-            "The agent's Claude use counts toward your Claude plan's usage limits "
-            "(or your organization's), like your own Claude Code work."
-        )
-    elif account == "api_key":
-        line = f"The agent's Claude use is billed to your API key: typically {usd}."
-    elif account == "cloud":
-        line = (
-            "The agent's Claude use is billed by your cloud provider: typically "
-            f"{usd} at Anthropic's list prices."
-        )
-    else:
-        line = (
-            f"The agent's Claude use typically costs {usd}; on a Claude plan it "
-            "counts toward the plan's usage limit."
-        )
-    return line + " A limit reached pauses the run until you resume it."
 
 
 def _tabpfn_line(tabpfn: dict) -> str:
@@ -583,7 +557,7 @@ def _paths_out_of_reach(
     """Files and folders the texts name that the agent cannot read: (path, exists).
 
     The agent reads only its session's `work` folder. A relative path is read
-    from the caller's folder (`$CLAUDE_PROJECT_DIR`, else the current one), and
+    from the caller's current folder, and
     named only if it exists there; a bare file name also only if the agent has
     no file by that name (`train.csv`). An absolute path that does not exist is
     named too. Paths the session was given (`given`: the CSV, its lookup tables,
@@ -591,7 +565,7 @@ def _paths_out_of_reach(
     """
     work = Path(session_dir) / "work"
     inside = work.resolve()
-    base = Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path.cwd())
+    base = Path(os.environ.get("AUTOFIT_PROJECT_DIR") or Path.cwd())
     skip = {Path(str(g)).expanduser().resolve() for g in given if g}
     found: dict[Path, bool] = {}
     for text in texts:
@@ -922,7 +896,7 @@ def decide(
 ) -> dict:
     """Approve, change (`edit` with `text`) or skip the experiment that waits.
 
-    `via` says where the decision came from (card, sidebar, cli, mcp, claude);
+    `via` says where the decision came from (dashboard, cli, mcp, or Codex);
     `status` lists it with the decision. An experiment is decided once: a later
     decision on it fails with "already decided: <action>".
     """
@@ -1129,7 +1103,6 @@ def status(
         phase=phase,
         metric=info.metric,
         greater_is_better=(meta.get("custom_metric") or {}).get("greater_is_better"),
-        llm_cost_usd=float(meta.get("llm_cost_usd") or 0.0),
         llm_tokens=int(meta.get("llm_tokens") or 0),
         model=config.get("model"),
     )
@@ -1184,8 +1157,8 @@ def status(
             "skipped_by_stop": steering.held(work, by="stop", since=since),
         },
         "baseline_score": progress.baseline_score,
-        # Each change against the baseline as the report writes it, for Claude
-        # to quote rather than work out.
+        # Each change against the baseline as the report writes it, so clients
+        # can display the recorded difference directly.
         "best": {
             **_row(progress.best),
             "change": change_text(
@@ -1207,10 +1180,7 @@ def status(
             if all_experiments
             else {}
         ),
-        "llm_cost_usd": round(progress.usage.llm_cost_usd, 4),
-        # Who pays for that: `api_key`, `cloud`, `plan` (the dollars are then the
-        # use at API prices), or None when it is not known.
-        "chatgpt_account": meta.get("chatgpt_account", meta.get("claude_account")),
+        "chatgpt_account": meta.get("chatgpt_account"),
         # What the TabPFN account had left at the last check: `left` None is no
         # limit; None when it was never known.
         "tabpfn_left": meta.get("tabpfn_left"),
@@ -1231,8 +1201,7 @@ def status(
             [x for x in meta.get("said") or [] if not x.get("superseded")] or [None]
         )[-1],
         "decisions": decisions,
-        # Control changes and who made them (`via` card, sidebar or command: the
-        # user in Claude Code), latest last.
+        # Control changes and who made them, latest last.
         "control_changes": list(meta.get("changes") or [])[-_DECISIONS:],
         "approval_rule": meta.get("approval_rule"),
         "audience": meta.get("audience"),
@@ -1334,7 +1303,7 @@ def _controls(work: Path, *, live: bool) -> dict:
         # pause before it (a data issue, the user's) holds on.
         "question_paused": bool(live and control.get("question_paused")),
         # The limit of the user's accounts that paused the session: `kind`
-        # (claude or tabpfn) and `reason`, with the reset when it is known
+        # (chatgpt or tabpfn) and `reason`, with the reset when it is known
         # (`host._pause_at_limit`).
         "limit": (live and control.get("limit")) or None,
     }
@@ -1650,8 +1619,8 @@ def recap(ref: str | None = None, *, session_root: str | Path | None = None) -> 
 
 
 # From this many cells (rows times columns) of the file to predict, the `predict`
-# tool runs it in a process of its own: an MCP call that runs past Claude Code's
-# limit (30 minutes) is cut off with nothing written.
+# tool runs it in a process of its own so a large prediction does not hold up
+# the MCP request.
 PREDICT_BACKGROUND_CELLS = 1_000_000
 # How long a background prediction may take to show up in `use.json`.
 _PREDICT_START_S = 60.0
@@ -1856,7 +1825,7 @@ def _use(
     """Run a use of the model, kept in `use.json` (with the `keep` keys of its result).
 
     `predict` and `score` run in the caller's process, so this record is how
-    `status` (and the sidebar) learns that the model is in use, and how that ended.
+    `status` (and the dashboard) learns that the model is in use, and how that ended.
     """
     d = info.session_dir
     # A background prediction's id comes from the process that started it.
@@ -1890,7 +1859,7 @@ def _use(
             raise
         finally:
             PREDICT_PROGRESS.reset(token)
-        # NaN is no JSON: the sidebar could not read `status` any more.
+        # NaN is no JSON: the dashboard could not read `status` any more.
         end(**{k: None if _nan(out[k]) else out[k] for k in keep})
     return out
 
@@ -1912,18 +1881,10 @@ def check_setup(
 ) -> dict:
     """Whether Autofit can run here, and how to fix what is missing.
 
-    The TabPFN token, Codex CLI, ChatGPT plan authorization, the version of uv,
-    and a
-    session root it can write to. Each check is `{name, ok, detail, fix}`; `ok` is
-    all of them. `chatgpt` describes the connected plan authorization; with
-    `tabpfn_tokens`, a
-    second call to the TabPFN API says what the account has left
-    (`tabpfn_tokens_left`).
-
-    A missing or refused token's fix says how to sign in where it runs: `/af login`
-    when the plugin started it (`AUTOFIT_VIA_PLUGIN`: its MCP server), else
-    `autofit login` or `TABPFN_TOKEN`
-    (`prerequisites.token_fix`).
+    The TabPFN token, Codex CLI, ChatGPT plan authorization, uv, and a writable
+    session root. Each check is `{name, ok, detail, fix}`; `ok` is all of them.
+    `chatgpt` describes plan authorization; `tabpfn_tokens` asks the TabPFN API
+    what the account has left.
     """
     from autofit.prerequisites import (
         MIN_UV,
@@ -1954,7 +1915,6 @@ def check_setup(
         asked = pool.submit(ask)
         pool.shutdown(wait=False)
 
-    plugin = os.environ.get("AUTOFIT_VIA_PLUGIN") == "1"
     token, source = token_source()
     accepted = token_accepted(token) if token else False
     if token is None:
@@ -1965,13 +1925,13 @@ def check_setup(
     elif accepted:
         detail = "TabPFN API token valid"
     else:
-        # The mod's line under the prompt reads it: a sign-in to redo.
+        # Explain that the TabPFN token needs replacing.
         detail = (
             "TabPFN sign-in expired"
             if source == "login"
             else "TabPFN API token not valid"
         )
-    check("tabpfn_token", accepted is not False, detail, token_fix(plugin, source))
+    check("tabpfn_token", accepted is not False, detail, token_fix(source))
     codex = shutil.which("codex")
     check(
         "codex_cli",
@@ -2003,8 +1963,8 @@ def check_setup(
         if uv_version
         else ("uv version unknown" if uv else "uv not found (only installs need it)"),
         f"Update uv to {oldest_uv} or newer (`uv self update`, or the way you "
-        "installed it) and restart Claude Code: older versions cannot install or "
-        "update Autofit.",
+        "installed it) and restart the Autofit plugin: older versions cannot "
+        "install or update Autofit.",
     )
     root = Path(session_root or sessions.default_root()).expanduser()
     try:
@@ -2061,7 +2021,7 @@ def list_sessions(
 def set_name(
     ref: str | None, text: str, *, session_root: str | Path | None = None
 ) -> dict:
-    """Call a session `text` in lists and the sidebar; an empty text drops the name."""
+    """Call a session `text` in lists and the dashboard; an empty text drops the name."""
     info = sessions.find_session(ref, session_root)
     text = " ".join(text.split())[:60]
     sessions.write_label(info.session_dir, name=text or None)
@@ -2154,7 +2114,7 @@ def _row(row: ExperimentRow) -> dict:
 
 
 # Experiment fields `trim_status` leaves out at these values: they say nothing,
-# and the tools' descriptions name them. The sidebar reads every key from
+# and the tools' descriptions name them. The dashboard reads every key from
 # `autofit status --json`, which keeps them.
 _ROW_DEFAULTS = {
     "new_best": False,
@@ -2260,7 +2220,7 @@ def changes(
     The agent writes the experiment dirs and the pending entries, so only a
     `train.py` inside `root` (the session's work dir; by default the one the
     path names) is read, never through a symlink: status output reaches the
-    user and Claude, and must not carry other files.
+    user and Codex, and must not carry other files.
     """
     if not train_py:
         return None
@@ -2357,18 +2317,9 @@ def _count(n: object, noun: str) -> str:
 _ENDED = {
     "budget": "the budget is used up",
     "stop": "you stopped it",
-    "cost_limit": "the LLM cost limit was reached",
     "turn_limit": "the agent reached its turn limit",
     "agent_finished": "the agent finished",
 }
-# A rough range of what one experiment costs in the agent's Claude use, in USD;
-# Fable costs twice as much per token as Opus.
-_CLAUDE_USD_PER_EXPERIMENT = {
-    "claude-opus-5-5": (0.03, 0.10),
-    "claude-fable-5-2": (0.06, 0.20),
-}
-
-
 def _setup(meta: dict, progress: AutofitProgress) -> dict:
     """How the session was set up: task, metric, cross-validation, data, agent.
 
@@ -2451,7 +2402,6 @@ def _setup(meta: dict, progress: AutofitProgress) -> dict:
         "portfolio": config.get("use_portfolio", True) is not False,
         # The fixed test set the steps may learn from (`unlabeled_rows`), or None.
         "test_set": (meta.get("data") or {}).get("test_set"),
-        "max_cost_usd": meta.get("max_cost_usd"),
         "context": meta.get("context") or None,
     }
 
@@ -2534,7 +2484,7 @@ def _next_step(s: dict) -> str:
                 "them, with no new experiment."
             )
         if s["stop_reason"] in LIMIT_STOPS:
-            cause = (s["last_error"] or "Claude's limit was reached").rstrip(".")
+            cause = (s["last_error"] or "ChatGPT usage limit reached").rstrip(".")
             left = s["budget"]["left"]
             more = (
                 f"`continue` runs the {_count(left, 'experiment')} left of the budget"

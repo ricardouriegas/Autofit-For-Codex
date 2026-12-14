@@ -370,7 +370,7 @@ def session_status(
     against the script it started from. `decisions` are the user's
     latest, with where they were made (`via`). `control_changes` lists pauses,
     approval, budget, stop, ensemble and steers with their `via`: one
-    made in Claude Code (`card`, `sidebar`, `command`) is the user's; never undo it.
+    made in the Codex dashboard or CLI is the user's; never undo it.
     `messages` are the user's latest messages to the agent, each with its `state`
     (sent, read, answered, asked: it answered with its question, or note for the
     next round) and the agent's answer (`reply`); `last_said` is what it said last.
@@ -593,7 +593,7 @@ def decide_experiment(
         str | None, Field(description="The waiting experiment; null: the oldest.")
     ] = None,
     via: Annotated[
-        Literal["card", "sidebar", "command", "cli", "mcp", "rule", "codex"],
+        Literal["cli", "mcp", "rule", "codex"],
         Field(
             description="Where the decision was made: rule when you apply the "
             "user's approval rule, codex when you decide on your own."
@@ -603,7 +603,7 @@ def decide_experiment(
     """Decide on the experiment that waits for the user's review.
 
     Each experiment is decided once: if the user already decided it (in the
-    Claude Code card, the sidebar or the CLI), this fails with "already decided".
+    Codex dashboard or CLI), this fails with "already decided".
     """
     return control.decide(
         session_id, action, text, experiment=experiment, via=via, session_root=_root
@@ -761,29 +761,6 @@ def disconnect_chatgpt() -> dict:
 
 
 @_tool
-def export_feedback(
-    session_id: Session,
-    message: Annotated[
-        str | None,
-        Field(description="What went wrong, as the user tells it, in a few lines."),
-    ] = None,
-) -> dict:
-    """Zip what the Autofit team needs to look into a problem, for the user to send.
-
-    Only when the user asks to report a problem or give feedback on Autofit. The
-    zip holds the Autofit agent's conversation of `session_id` (pass the one this
-    conversation works on; null takes the latest), this Claude Code
-    conversation's messages and the few Claude Code settings that change how
-    Autofit runs, known secrets taken out; nothing is sent. Tell the user its `text`:
-    where the zip is, what it holds (rows of their data among it) and what was
-    not found.
-    """
-    from autofit.session import feedback
-
-    return feedback.collect(session_id, message=message, session_root=_root)
-
-
-@_tool
 def list_sessions(
     data_path: Annotated[
         str | None,
@@ -810,7 +787,7 @@ def name_session(
     session_id: Session,
     name: Annotated[str, Field(description="A short name; empty drops it.")],
 ) -> dict:
-    """Give a session a name the user sees in lists and the sidebar."""
+    """Give a session a name the user sees in lists and the dashboard."""
     return control.set_name(session_id, name, session_root=_root)
 
 

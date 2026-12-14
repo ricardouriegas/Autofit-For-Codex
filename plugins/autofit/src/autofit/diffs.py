@@ -1,6 +1,6 @@
 """What an experiment's `train.py` changes against the script it started from.
 
-The approval card, `autofit diff` and the report all show the same diff: against
+The dashboard, `autofit diff` and the report all show the same diff: against
 the script the experiment names as its start (`based_on=` in its `evaluate()`
 call), else against the earlier script most like it. Either way an experiment
 that builds on 008 is compared with 008, not with whatever ran just before it.

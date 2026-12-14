@@ -105,17 +105,15 @@ AGENT_LOG = "agent_log.jsonl"  # what the agent said and was told, every round
 # scores too good (the agent's prompt asks for it).
 DATA_ISSUE = "Data issue:"
 _ERROR_CHARS = 300
-# Where a decision was made: the Claude Code card or sidebar, the user's
-# `/af` command, the CLI, an MCP client, Claude by the user's rule, or Claude.
-VIA = ("card", "sidebar", "command", "cli", "mcp", "rule", "codex")
+# Where a decision was made: the dashboard, CLI, MCP client, or an approval rule.
+VIA = ("cli", "mcp", "rule", "codex")
 TASKS = ("classification", "regression")
 _STOP_TEXT = {
     "stop": "the user stopped the session",
-    "cost_limit": "the LLM cost limit was reached",
     "error": "the fit stopped on an error",
 }
 # A limit of the user's accounts pauses the fit (`control.limit`); it ends it only
-# when the agent's Claude Code quit at Claude's limit. `continue` then resumes
+# when app-server quit at ChatGPT's limit. `continue` then resumes
 # with what the budget had left, once the limit resets, as after an error.
 LIMIT_STOPS = ("chatgpt_limit",)
 RESUMABLE_STOPS = ("error", *LIMIT_STOPS)
@@ -372,14 +370,11 @@ class Host:
         self.fit_finished.set()
         # Clear while the model writes the report's text after the fit: the host
         # stays until it is done, though the session is already `fitted`.
-        self.text_done = threading.Event()
-        self.text_done.set()
         self.created = time.time()
         # the session
         self.source: dict = {}  # the data spec the session started from
         self.config: dict = {}
         self.context: str | None = None
-        self.max_cost_usd: float | None = None
         # (X, y) for Autofit; X is `{MAIN_TABLE: X, **lookup tables}` with tables.
         self.train: tuple[pd.DataFrame | dict, pd.Series] | None = None
         # The fixed test set (`test_set`): the rows the steps may learn from as
@@ -406,9 +401,7 @@ class Host:
         self.report: str | None = None  # where the report goes: the user's folder
         self.said: list[dict] = []  # the agent's reasoning before its tool calls
         self._announced: set[str] = set()  # pending decisions already sent
-        self.agent_cost = 0.0  # the agent's LLM spend in USD, over every round
         self.agent_tokens = 0
-        self._usage_base = (0.0, 0)  # the agent's spend before this agent run
         self.phase = "idle"  # Autofit's phase, for progress
         self.stopping = False  # a stop was asked for and the fit goes on
         self.dropped: list[str] = []  # the experiments that stop dropped
@@ -423,7 +416,7 @@ class Host:
         # experiments before it, so an earlier round's refusal stops nothing.
         self._tokens_checked = 0
         # What the TabPFN account had left at the last check (`usage.TokensLeft`
-        # as a dict), and who pays for the agent's Claude use
+        # as a dict), and the connected ChatGPT account
         # (`prerequisites.chatgpt_account`), asked as each round starts.
         self.tabpfn_left: dict | None = None
         self.chatgpt_account: str | None = None
@@ -459,7 +452,6 @@ class Host:
             phase=self.phase,
             metric=self.config.get("metric"),
             greater_is_better=(self.custom_metric or {}).get("greater_is_better"),
-            llm_cost_usd=self.agent_cost,
             llm_tokens=self.agent_tokens,
             model=self.config.get("model"),
         )
@@ -599,7 +591,7 @@ class Host:
         }
 
     def _ask_accounts(self) -> None:
-        """Who pays for the agent's Claude use, and the TabPFN tokens left."""
+        """The connected ChatGPT account and the TabPFN tokens left."""
         from autofit.core.usage import tokens_left
 
         self.chatgpt_account = _chatgpt_account()
@@ -613,7 +605,7 @@ class Host:
                 self.save_meta()
 
     def _pause_at_limit(self, kind: str, reason: str) -> None:
-        """Pauses the session at a limit of the user's accounts (`claude`, `tabpfn`).
+        """Pauses the session at a ChatGPT or TabPFN usage limit.
 
         Nothing more runs or is spent until the user resumes, once the limit has
         reset (an experiment refused again pauses it again), or stops, which
@@ -825,7 +817,6 @@ class Host:
                 tuple(r.get("experiment") for r in running),
                 tuple(r.get("experiment") for r in pending),
                 paused,
-                round(self.agent_cost, 2),
             )
             if key == self._live_key and not force:
                 return False
@@ -977,8 +968,6 @@ class Host:
                 "context": self.context,
                 "round": self.round,
                 "round_started": self.round_started,
-                "max_cost_usd": self.max_cost_usd,
-                "llm_cost_usd": self.agent_cost,
                 "chatgpt_account": self.chatgpt_account,
                 "tabpfn_left": self.tabpfn_left,
                 "llm_tokens": self.agent_tokens,
@@ -1010,7 +999,6 @@ class Host:
         self.config = meta.get("config") or {}
         self.context = meta.get("context")
         self.round = int(meta.get("round") or 1)
-        self.max_cost_usd = meta.get("max_cost_usd")
         self.chatgpt_account = meta.get("chatgpt_account")
         self.tabpfn_left = meta.get("tabpfn_left")
         self.profile = meta.get("profile")
@@ -1021,7 +1009,6 @@ class Host:
         self.report = meta.get("report")
         self.live_path = meta.get("live")
         self.said = list(meta.get("said") or [])
-        self.agent_cost = float(meta.get("llm_cost_usd") or 0.0)
         self.agent_tokens = int(meta.get("llm_tokens") or 0)
         self.messages = list(meta.get("messages") or [])
         for m in self.messages:  # the host before this one ended mid-round
@@ -1090,7 +1077,7 @@ class Host:
         no host and starts one instead of reaching this one as it ends.
         """
         with self.emit_lock:
-            if self.n_clients or self.state in _WORKING or not self.text_done.is_set():
+            if self.n_clients or self.state in _WORKING:
                 return
             self.done.set()
         self._stop_listening()
@@ -1149,7 +1136,6 @@ class Host:
         if self.state == "fitting":
             self._request_stop("stop")
         self.fit_finished.wait()
-        self.text_done.wait()
         self.closed.set()
         with self.lock:
             self.save_meta()
@@ -1239,7 +1225,6 @@ class Host:
             )
         finally:
             if fit:
-                self.text_done.set()  # whatever happened, nothing more is written
                 # The page as the fit left it (done, failed, stopped), written
                 # here on the fit thread: not under the lock `handle` holds.
                 self.write_live(force=True)
@@ -1318,8 +1303,8 @@ class Host:
     def _record_change(self, change: str, via: str | None) -> None:
         """Note a control change and who made it, for `status`.
 
-        A change the user made in Claude Code (the card, the sidebar, a typed
-        `/af`) is theirs: Claude reads it here and does not undo it.
+        A change the user made in the Codex dashboard or CLI is theirs: the
+        worker reads it here and does not undo it.
         """
         with self.lock:
             entry = {"change": change, "via": via, "ts": time.time()}
@@ -1387,11 +1372,6 @@ class Host:
             raise CommandError(
                 f"audience must be one of {', '.join(AUDIENCES)}, not {audience!r}"
             )
-        cost = cmd.get("max_cost_usd")
-        if cost is not None and (
-            not isinstance(cost, (int, float)) or isinstance(cost, bool) or cost <= 0
-        ):
-            raise CommandError(f"max_cost_usd must be above 0, not {cost!r}")
 
     @staticmethod
     def _check_agent(config: dict) -> None:
@@ -1440,7 +1420,7 @@ class Host:
         check_table_keys(X, tables, source.get("table_keys"))
         unlabeled = load_test_set(source.get("test_set"), X, target=target)
         config = dict(cmd.get("config") or {})
-        # By their ids, so status, the sidebar and later rounds name what runs.
+        # By their ids, so status, the dashboard and later rounds name what runs.
         config["model"] = model_id(config.get("model"))
         config["effort"] = effort_level(config.get("effort"))
         # Grades like 1 to 8 look like classes; qwk scores them as numbers. Any
@@ -1485,7 +1465,6 @@ class Host:
                 steering.write_control(self.work_dir, approval=True)
         self.source, self.config = source, config
         self.context = cmd.get("context")
-        self.max_cost_usd = cmd.get("max_cost_usd")
         self.train = ({sessions.MAIN_TABLE: X, **tables} if tables else X, y)
         self.profile = data_profile(X, y, config["task"])
         self.profile["tables"] = {n: len(t) for n, t in tables.items()}
@@ -1553,7 +1532,6 @@ class Host:
             unlabeled=self.unlabeled,
         )
         self._finish(af)
-        self._write_report_text(af)
 
     def _check_continue(self, cmd: dict) -> None:
         # Refused now, not as a fit error later: this host may have been started
@@ -1602,7 +1580,7 @@ class Host:
 
         rebuild = bool(cmd.get("rebuild"))
         iterations = cmd["iterations"]  # `_check_continue` set it
-        # By their ids, so status, the sidebar and later rounds name what runs.
+        # By their ids, so status, the dashboard and later rounds name what runs.
         agent = {**self.config, **_agent_choice(cmd)}
         agent = {
             "model": model_id(agent.get("model")),
@@ -1660,7 +1638,6 @@ class Host:
         (self.work_dir / "context.md").unlink(missing_ok=True)
         af.fit(*self.train, context=context or None, unlabeled=self.unlabeled)
         self._finish(af)
-        self._write_report_text(af)
 
     def _new_round(self) -> None:
         """A fit or round starts unpaused, with no requests left from before.
@@ -1681,10 +1658,6 @@ class Host:
         progress = self.progress()
         with self.lock:
             self.stop_reason = self.stop_reason or self._ended_by()
-        # Held from before `fitted`: the report's text comes next on this thread,
-        # and no client leaving in between may end the host (`_write_report_text`
-        # lets go; so does `_run`, whatever happens).
-        self.text_done.clear()
         self.set_state("fitted")
         self.write_live(force=True)  # the done page, before the result is out
         self.emit(
@@ -1696,10 +1669,6 @@ class Host:
             progress=progress.to_dict(),
             round=self.round,
         )
-
-    def _write_report_text(self, af: object) -> None:
-        """Reports use deterministic local text; there is no report model call."""
-        self.text_done.set()
 
     def _ended_by(self) -> str:
         """Why the agent loop ended on its own: the budget, or not."""
@@ -2124,7 +2093,7 @@ class Host:
         )
         if asked:
             self._record_change(f"ensemble: {asked}", source)
-        # Its own entry, so the sidebar names it whatever came with it.
+        # Its own entry, so the dashboard names it whatever came with it.
         if cmd.get("single") is not None:
             self._record_change(f"ensemble: single {'on' if single else 'off'}", source)
         self.emit("control", re=cmd.get("id"), **control, state=self.state)
@@ -2180,7 +2149,7 @@ class Host:
             with self.lock:
                 self.stop_reason = self.stop_reason or "turn_limit"
         elif etype == "agent.chatgpt_limit" and event.get("ended"):
-            # The agent's Claude Code quit at the limit: the fit builds the model.
+            # App-server quit at the plan limit: the fit builds the model.
             with self.lock:
                 if self.stop_reason is None:
                     self.stop_reason = "chatgpt_limit"
@@ -2188,24 +2157,10 @@ class Host:
         elif etype == "agent.chatgpt_limit":
             # Before the event returns: the agent loop waits out the pause.
             self._pause_at_limit("chatgpt", str(event.get("message") or ""))
-        elif etype == "agent.started":
-            # Each agent run (a round, a restart) counts its spend from zero.
-            self._usage_base = (self.agent_cost, self.agent_tokens)
         elif etype == "agent.usage":
             stats = event.get("stats") or {}
-            cost = stats.get("cost")
-            base_cost, base_tokens = self._usage_base
-            if isinstance(cost, (int, float)):
-                self.agent_cost = base_cost + float(cost)
             tokens = int((stats.get("tokens") or {}).get("total") or 0)
-            self.agent_tokens = base_tokens + tokens
-            if (
-                self.max_cost_usd is not None
-                and self.agent_cost >= self.max_cost_usd
-                and not hooks.stop_requested()
-            ):
-                self.emit("fit.cost_limit", max_cost_usd=self.max_cost_usd)
-                self._request_stop("cost_limit")
+            self.agent_tokens += tokens
         self.emit(etype, **event)
         if etype in ("fit.phase", "agent.usage", "agent.stopping", "agent.turn_limit"):
             self.publish_progress()

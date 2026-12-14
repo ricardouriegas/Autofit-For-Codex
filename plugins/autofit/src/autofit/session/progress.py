@@ -24,9 +24,8 @@ _SETUP_NAME = re.compile(r"^(baseline|portfolio_\w+)$")
 
 @dataclass
 class UsageInfo:
-    """What the agent's LLM has cost so far, over every round."""
+    """Token usage reported by the agent worker, when available."""
 
-    llm_cost_usd: float = 0.0
     llm_tokens: int = 0
 
     def to_dict(self) -> dict:
@@ -148,11 +147,10 @@ def build_progress(
     phase: str,
     metric: str | None = None,
     greater_is_better: bool | None = None,
-    llm_cost_usd: float = 0.0,
     llm_tokens: int = 0,
     model: str | None = None,
 ) -> AutofitProgress:
-    """Snapshot a session from its files plus the host's phase and LLM spend."""
+    """Snapshot a session from its files plus the host's current phase."""
     session = find_session_dir(work_dir) if work_dir is not None else None
     budget = read_budget(session) if session else {}
     records = read_jsonl(session / "experiments.jsonl") if session else []
@@ -239,7 +237,7 @@ def build_progress(
         baseline_score=baseline.score if baseline else None,
         ensemble_score=ensemble,
         ensemble_score_raw=latest.ensemble_score_raw if latest else None,
-        usage=UsageInfo(llm_cost_usd=llm_cost_usd, llm_tokens=llm_tokens),
+        usage=UsageInfo(llm_tokens=llm_tokens),
         model=model,
         session_dir=str(session) if session else None,
     )

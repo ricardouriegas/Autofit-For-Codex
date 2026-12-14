@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        The feedback zip (`/af feedback`) holds the conversations, including rows of your data. Before you share it, publicly or privately, make sure it holds nothing you are not comfortable sharing. Report security problems privately, as SECURITY.md describes.
+        Do not include API tokens, credentials, or private data in an issue. Report security problems privately, as SECURITY.md describes.
   - type: textarea
     id: what
     attributes:
@@ -16,14 +16,10 @@ body:
   - type: textarea
     id: doctor
     attributes:
-      label: Output of `/af doctor`
+      label: Output of `autofit doctor`
       description: Or `autofit doctor` in a shell.
       render: text
   - type: input
-    id: claude
-    attributes:
-      label: Claude Code version
-      description: "`claude --version`"
   - type: input
     id: os
     attributes:

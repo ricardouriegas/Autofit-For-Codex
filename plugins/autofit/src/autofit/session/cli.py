@@ -56,7 +56,7 @@ GETTING_STARTED = """\
 A run, start to end:
 
   autofit login                                  # sign in to the TabPFN API
-  autofit doctor                                 # token, Claude Code, its login, uv
+  autofit doctor                                 # TabPFN token, ChatGPT access, Codex, uv
   autofit start churn.csv --target churn --context "one row per customer"
   autofit wait                                   # until it needs you or ends
   autofit steer "Tenure is in months; try ratios against it."
@@ -80,7 +80,6 @@ SECTIONS = (
     ("The final model", ("pin", "exclude", "unpin", "single", "continue")),
     ("Use the model", ("predict", "score")),
     ("Sessions", ("sessions", "name", "archive")),
-    ("Report a problem", ("feedback",)),
 )
 # Autofit's built-in metrics (`autofit.core.evaluate.METRIC_FUNCTIONS`),
 # listed here so `autofit --help` does not load the loop.
@@ -198,7 +197,7 @@ def _run(args: argparse.Namespace) -> dict | list:
     root = args.session_root
     if args.command == "login":
         # Imported here: httpx would slow every other command, such as the
-        # sidebar's `status --json` every few seconds.
+        # dashboard's periodic `status --json` requests.
         from autofit import login
 
         try:
@@ -310,17 +309,6 @@ def _run(args: argparse.Namespace) -> dict | list:
         return control.check_setup(root, tabpfn_tokens=args.tokens)
     if args.command == "name":
         return control.set_name(args.session, " ".join(args.text), session_root=root)
-    if args.command == "feedback":
-        from autofit.session import feedback
-
-        return feedback.collect(
-            args.session,
-            message=args.message,
-            conversation=args.conversation,
-            no_session=args.no_session,
-            session_root=root,
-            layout=args.layout,
-        )
     if args.command == "archive":
         if not args.session:
             raise LookupError("say which session to archive: autofit archive -s ID")
@@ -910,34 +898,11 @@ def _parser() -> argparse.ArgumentParser:
     listed.add_argument(
         "--archived", action="store_true", help="include archived sessions"
     )
-    named = add("name", "give a session a name for lists and the sidebar")
+    named = add("name", "give a session a name for lists and the dashboard")
     named.add_argument("text", nargs="*", help="the name (nothing drops it)")
     archived = add("archive", "hide a session from the list; its files stay")
     archived.add_argument(
         "--undo", action="store_true", help="show an archived session again"
-    )
-    report = add(
-        "feedback",
-        "zip the agent's and Claude Code's conversations and the Claude Code "
-        "settings Autofit depends on, for the Autofit team (secrets and unneeded "
-        "parts taken out; nothing is sent)",
-    )
-    report.add_argument("-m", "--message", help="what went wrong, in your words")
-    report.add_argument(
-        "--conversation",
-        metavar="ID",
-        help="the Claude Code conversation, exactly (default: the one Claude Code "
-        "is in now, else $CLAUDE_CODE_SESSION_ID, else the newest in this folder)",
-    )
-    report.add_argument(
-        "--no-session",
-        action="store_true",
-        help="leave the Autofit agent's conversation out (no session followed)",
-    )
-    report.add_argument(
-        "--layout",
-        choices=("fullscreen", "classic"),
-        help="the layout Claude Code draws in, as the plugin sees it",
     )
     predicted = add("predict", "predict the rows of a CSV with the session's model")
     predicted.add_argument("data", help="a CSV with the training columns")
@@ -1062,7 +1027,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     if args.json and args.command == "wait":
         # Read in the background, again on every return: the trimmed form of
-        # `wait_for_session`. The sidebar reads `status --json` in full.
+        # `wait_for_session`. The dashboard reads `status --json` in full.
         print(control.compact_json(control.trim_status(out, fixed=False)))
     elif args.json:
         print(json.dumps(out, indent=2, default=str))

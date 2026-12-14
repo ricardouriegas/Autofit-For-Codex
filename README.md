@@ -2,7 +2,7 @@
 
 This repository adapts [Prior Labs Autofit](https://github.com/PriorLabs/autofit)
 for local use in Codex Desktop. It keeps Autofit's Python data-science and
-TabPFN workflow, replaces Claude Code with a resumable Codex app-server worker,
+TabPFN workflow and uses a resumable Codex app-server worker,
 and adds explicit Sign in with ChatGPT authorization for eligible plan usage.
 
 The Codex plugin lives in [`plugins/autofit`](plugins/autofit/README.md). It

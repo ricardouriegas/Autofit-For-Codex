@@ -419,7 +419,7 @@ def test__main__login_success__json_on_stdout_and_the_link_on_stderr(
 def test_start_then_finish__the_link_and_code_first_then_the_token(
     token_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # `/af login` and Claude show the code before they wait: two processes.
+    # The CLI can show the code before it waits: two processes.
     opened: list[str] = []
     monkeypatch.setattr(login, "can_open_browser", lambda: True)
     monkeypatch.setattr(
