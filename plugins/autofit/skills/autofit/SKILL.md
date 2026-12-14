@@ -5,6 +5,8 @@ description: Run, review, pause, resume, and retrieve local Autofit tabular mode
 
 # Autofit in Codex
 
+The current model is TabPFN-4.
+
 Use Autofit MCP tools for the full run lifecycle. First call `check_setup` and
 `chatgpt_connection_status`. If disconnected, explain that Codex worker usage
 requires explicit ChatGPT plan authorization and call `connect_chatgpt` only

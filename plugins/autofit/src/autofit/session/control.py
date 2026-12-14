@@ -2021,7 +2021,7 @@ def list_sessions(
 def set_name(
     ref: str | None, text: str, *, session_root: str | Path | None = None
 ) -> dict:
-    """Call a session `text` in lists and the dashboard; an empty text drops the name."""
+    """Set the session `text` shown in lists and the dashboard; empty clears it."""
     info = sessions.find_session(ref, session_root)
     text = " ".join(text.split())[:60]
     sessions.write_label(info.session_dir, name=text or None)

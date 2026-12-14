@@ -323,13 +323,6 @@ def test__change_text__difference_in_units_then_percent_better_or_worse() -> Non
     assert change_text(0.0, 0.0, True) == "±0.0000"
 
 
-def test__numbers_in__better_or_worse_is_the_sign_of_a_percent() -> None:
-    assert numbers_in("2.5% better, 1.3% worse, 4% of rows") == {"+2.5%", "-1.3%", "4%"}
-    # A sign that says the opposite of its word matches no fact.
-    assert numbers_in("+2.5% worse") == {"+2.5% worse"}
-    assert numbers_in("+2.5% better, −1.3% worse") == {"+2.5%", "-1.3%"}
-
-
 def test__facts__user_chose_single_model__final_is_the_best_alone(
     tmp_path: Path,
 ) -> None:

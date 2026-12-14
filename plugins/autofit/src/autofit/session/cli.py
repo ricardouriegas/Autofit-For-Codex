@@ -56,7 +56,7 @@ GETTING_STARTED = """\
 A run, start to end:
 
   autofit login                                  # sign in to the TabPFN API
-  autofit doctor                                 # TabPFN token, ChatGPT access, Codex, uv
+  autofit doctor                                 # TabPFN, ChatGPT, Codex, uv
   autofit start churn.csv --target churn --context "one row per customer"
   autofit wait                                   # until it needs you or ends
   autofit steer "Tenure is in months; try ratios against it."

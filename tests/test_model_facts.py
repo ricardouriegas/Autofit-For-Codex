@@ -18,6 +18,7 @@ from autofit.core.models import (
     N_ESTIMATORS,
 )
 from autofit.core.prompt import _PORTFOLIO_PREPROCESS_TRANSFORMS
+
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "plugins" / "autofit"
 
