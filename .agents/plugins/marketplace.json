@@ -3,7 +3,10 @@
   "plugins": [
     {
       "name": "autofit",
-      "source": { "path": "./plugins/autofit" },
+      "source": {
+        "source": "local",
+        "path": "./plugins/autofit"
+      },
       "interface": {
         "displayName": "Autofit for Codex",
         "shortDescription": "Approval-gated tabular modeling with TabPFN"

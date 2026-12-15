@@ -384,6 +384,7 @@ def begin_sign_in(*, open_browser: bool = True) -> dict[str, Any]:
 
 def status() -> dict[str, Any]:
     """Return a safe summary of the local ChatGPT connection."""
+    global _LOGIN_STATUS
     with _LOCK:
         if _PENDING:
             return {
