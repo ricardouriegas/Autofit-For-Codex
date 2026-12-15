@@ -4,7 +4,8 @@
       "type": "stdio",
       "command": "sh",
       "args": ["${PLUGIN_ROOT}/hooks/codex_mcp_server.sh", "${PLUGIN_ROOT}", "${PLUGIN_DATA}"],
-      "cwd": "${PLUGIN_ROOT}"
+      "cwd": "${PLUGIN_ROOT}",
+      "env_vars": ["AUTOFIT_AGENT_PROVIDER", "OPENAI_API_KEY"]
     },
     "tabpfn-docs": {
       "type": "http",

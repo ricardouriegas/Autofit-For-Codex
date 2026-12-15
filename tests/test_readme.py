@@ -1,5 +1,6 @@
 """The repository documentation describes the local Codex plugin accurately."""
 
+import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,3 +23,12 @@ def test__readme__describes_local_codex_plugin() -> None:
 
     assert "local use in Codex Desktop" in readme
     assert "local MCP server" in readme
+
+
+def test__plugin_mcp__forwards_only_the_agent_provider_variables() -> None:
+    config = json.loads((PLUGIN / ".mcp.json").read_text())
+
+    assert config["mcpServers"]["autofit"]["env_vars"] == [
+        "AUTOFIT_AGENT_PROVIDER",
+        "OPENAI_API_KEY",
+    ]

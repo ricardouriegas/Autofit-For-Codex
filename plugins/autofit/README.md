@@ -15,8 +15,10 @@ cannot access other ChatGPT conversations.
 
 Alternatively, to use OpenAI API billing, set `AUTOFIT_AGENT_PROVIDER=openai_api`
 and `OPENAI_API_KEY` in the environment Codex uses to start the plugin. Restart
-Codex after setting them. This choice is explicit: an API key is never used as
-an automatic fallback. The API key is passed only to the local Codex app-server
+Codex after setting them. The plugin explicitly forwards only these two
+environment-variable names to its local MCP server; neither value is written to
+the repository. This choice is explicit: an API key is never used as an
+automatic fallback. The API key is passed only to the local Codex app-server
 through its environment, not a command argument or tool result. API usage is
 billed separately by OpenAI. To switch back, set
 `AUTOFIT_AGENT_PROVIDER=chatgpt_plan` and use `connect_chatgpt`.
