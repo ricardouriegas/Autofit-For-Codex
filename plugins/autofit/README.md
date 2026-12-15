@@ -6,18 +6,29 @@ TabPFN API workflow from the original Autofit project. A resumable Codex
 app-server worker proposes and evaluates experiments inside each Autofit
 session directory.
 
-## ChatGPT connection and usage
+## Agent authorization and usage
 
-Use the `connect_chatgpt` MCP tool to open the explicit Sign in with ChatGPT
-flow. Autofit requests permission for eligible ChatGPT plan usage; usage counts
-against the user's plan allowance or available credits. Autofit cannot access
-other ChatGPT conversations. The TabPFN API is a separate service and may incur
-charges. No API key fallback is used for the agent.
+By default, the agent uses the `connect_chatgpt` MCP tool and explicit Sign in
+with ChatGPT flow. Autofit requests permission for eligible ChatGPT plan usage;
+usage counts against the user's plan allowance or available credits. Autofit
+cannot access other ChatGPT conversations.
 
-Credentials are stored in the operating system credential store. Disconnect
-with `disconnect_chatgpt`; check the current state with
-`chatgpt_connection_status`. If authorization expires or is revoked, reconnect
-and resume the saved session.
+Alternatively, to use OpenAI API billing, set `AUTOFIT_AGENT_PROVIDER=openai_api`
+and `OPENAI_API_KEY` in the environment Codex uses to start the plugin. Restart
+Codex after setting them. This choice is explicit: an API key is never used as
+an automatic fallback. The API key is passed only to the local Codex app-server
+through its environment, not a command argument or tool result. API usage is
+billed separately by OpenAI. To switch back, set
+`AUTOFIT_AGENT_PROVIDER=chatgpt_plan` and use `connect_chatgpt`.
+
+The TabPFN API is a separate service and may incur its own charges. Check
+`AUTOFIT_AGENT_PROVIDER` and the selected credential in `check_setup` before
+starting a run.
+
+ChatGPT credentials are stored in the operating system credential store.
+Disconnect with `disconnect_chatgpt`; check that connection with
+`chatgpt_connection_status`. The OpenAI API key remains in the environment you
+configure for Codex and is not copied into Autofit's credential store.
 
 ## Run workflow
 

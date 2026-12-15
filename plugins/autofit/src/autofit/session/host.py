@@ -1375,8 +1375,8 @@ class Host:
 
     @staticmethod
     def _check_agent(config: dict) -> None:
-        """Codex app-server, ChatGPT plan authorization, and a TabPFN token."""
-        from autofit.chatgpt_auth import credentials
+        """Codex app-server, selected agent authorization, and a TabPFN token."""
+        from autofit.agent_auth import credentials
         from autofit.core.codex_agent import _executable, effort_level, model_id
         from autofit.prerequisites import (
             NO_TOKEN,

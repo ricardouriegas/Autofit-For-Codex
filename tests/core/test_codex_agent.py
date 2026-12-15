@@ -23,10 +23,32 @@ def test_app_server_does_not_inherit_openai_api_key_billing(
 ) -> None:
     monkeypatch.setenv("OPENAI_API_KEY", "must-not-be-forwarded")
     monkeypatch.setenv("OPENAI_BASE_URL", "https://api.example.test")
-    env = codex_agent._app_server_env("chatgpt-access-token")
+    env = codex_agent._app_server_env("chatgpt_plan", "chatgpt-access-token")
     assert env["ACCESS_TOKEN"] == "chatgpt-access-token"
     assert "OPENAI_API_KEY" not in env
     assert "OPENAI_BASE_URL" not in env
+
+
+def test_api_key_is_forwarded_only_to_the_selected_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "api-key")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://attacker.example")
+    env = codex_agent._app_server_env("openai_api", "api-key")
+    assert env["AUTOFIT_OPENAI_API_KEY"] == "api-key"
+    assert "OPENAI_API_KEY" not in env
+    assert "ACCESS_TOKEN" not in env
+    assert "OPENAI_BASE_URL" not in env
+
+
+def test_api_key_uses_openai_responses_provider() -> None:
+    provider_id, config = codex_agent._provider_config("openai_api")
+    assert provider_id == "autofit_openai_api"
+    assert 'model_provider="autofit_openai_api"' in config
+    assert (
+        'model_providers.autofit_openai_api.env_key="AUTOFIT_OPENAI_API_KEY"'
+        in config
+    )
 
 
 def test_request_preserves_notifications_for_following_turn(
@@ -34,6 +56,7 @@ def test_request_preserves_notifications_for_following_turn(
 ) -> None:
     app = codex_agent._AppServer.__new__(codex_agent._AppServer)
     app.cwd = tmp_path
+    app.provider = "chatgpt_plan"
     app.model = None
     app.effort = "medium"
     app._id = 0
@@ -60,6 +83,8 @@ def test_resume_uses_saved_app_server_thread(
 ) -> None:
     app = codex_agent._AppServer.__new__(codex_agent._AppServer)
     app.cwd = tmp_path
+    app.provider = "chatgpt_plan"
+    app.provider_id = "openai_chatgpt_plan"
     app.model = None
     app.effort = "medium"
     calls = []
@@ -72,6 +97,24 @@ def test_resume_uses_saved_app_server_thread(
     assert calls[0][1]["threadId"] == "saved-thread"
     assert calls[0][1]["modelProvider"] == "openai_chatgpt_plan"
     assert calls[0][1]["sandbox"] == "workspace-write"
+
+
+def test_resume_selects_openai_api_provider(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = codex_agent._AppServer.__new__(codex_agent._AppServer)
+    app.cwd = tmp_path
+    app.provider = "openai_api"
+    app.provider_id = "autofit_openai_api"
+    app.model = None
+    app.effort = "medium"
+    calls = []
+    app.request = lambda method, params: (
+        calls.append((method, params)) or {"thread": {"id": "thread"}}
+    )
+
+    assert app.start_thread(thread_id=None, system="rules") == "thread"
+    assert calls[0][1]["modelProvider"] == "autofit_openai_api"
 
 
 def test_turn_streams_completion_text(
@@ -154,9 +197,9 @@ def test_rotated_token_restarts_server_and_resumes_thread(
     (tmp_path / "program.md").write_text("Autofit session instructions")
     tokens = iter(("old-token", "new-token"))
     monkeypatch.setattr(
-        codex_agent,
-        "chatgpt_credentials",
-        lambda **kwargs: {"access_token": next(tokens)},
+        codex_agent.agent_auth,
+        "credentials",
+        lambda: {"provider": "chatgpt_plan", "credential": next(tokens)},
     )
     monkeypatch.setattr(codex_agent, "_remaining_experiments", lambda path: 0)
     created = []
@@ -165,12 +208,13 @@ def test_rotated_token_restarts_server_and_resumes_thread(
         def __init__(
             self,
             cwd: Path,
-            token: str,
+            provider: str,
+            credential: str,
             *,
             model: str | None,
             effort: str,
         ) -> None:
-            self.token = token
+            self.credential = credential
             self.resumed = []
             self.steers = []
             created.append(self)
@@ -190,8 +234,57 @@ def test_rotated_token_restarts_server_and_resumes_thread(
     monkeypatch.setattr(codex_agent, "_AppServer", FakeAppServer)
     hooks.reset()
     codex_agent.run_agent_loop(str(tmp_path), max_iterations=1)
-    assert [server.token for server in created] == ["old-token", "new-token"]
+    assert [server.credential for server in created] == ["old-token", "new-token"]
     assert created[1].resumed == ["saved-thread"]
+
+
+def test_api_key_run_does_not_attempt_chatgpt_refresh(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / "program.md").write_text("Autofit session instructions")
+    monkeypatch.setattr(
+        codex_agent.agent_auth,
+        "credentials",
+        lambda: {
+            "provider": "openai_api",
+            "credential": "api-key",
+        },
+    )
+    monkeypatch.setattr(codex_agent, "_remaining_experiments", lambda path: 0)
+    created = []
+
+    class FakeAppServer:
+        def __init__(
+            self,
+            cwd: Path,
+            provider: str,
+            credential: str,
+            *,
+            model: str | None,
+            effort: str,
+        ) -> None:
+            self.provider = provider
+            self.credential = credential
+            self.steers = []
+            created.append(self)
+
+        def start_thread(self, *, thread_id: str | None, system: str) -> str:
+            return thread_id or "api-thread"
+
+        def run_turn(
+            self, thread_id: str, prompt: str, *, max_seconds: int
+        ) -> tuple[str, dict[str, str]]:
+            return "done", {"status": "completed"}
+
+        def close(self) -> None:
+            return None
+
+    monkeypatch.setattr(codex_agent, "_AppServer", FakeAppServer)
+    hooks.reset()
+    codex_agent.run_agent_loop(str(tmp_path), max_iterations=1)
+    assert len(created) == 1
+    assert created[0].provider == "openai_api"
+    assert created[0].credential == "api-key"
 
 
 def test_app_server_crash_restarts_and_resumes_saved_thread(
@@ -199,14 +292,22 @@ def test_app_server_crash_restarts_and_resumes_saved_thread(
 ) -> None:
     (tmp_path / "program.md").write_text("Autofit session instructions")
     monkeypatch.setattr(
-        codex_agent, "chatgpt_credentials", lambda **kwargs: {"access_token": "token"}
+        codex_agent.agent_auth,
+        "credentials",
+        lambda: {"provider": "chatgpt_plan", "credential": "token"},
     )
     monkeypatch.setattr(codex_agent, "_remaining_experiments", lambda path: 0)
     created = []
 
     class FakeAppServer:
         def __init__(
-            self, cwd: Path, token: str, *, model: str | None, effort: str
+            self,
+            cwd: Path,
+            provider: str,
+            credential: str,
+            *,
+            model: str | None,
+            effort: str,
         ) -> None:
             self.steers = []
             self.resumed = []

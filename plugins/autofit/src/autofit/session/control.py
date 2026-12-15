@@ -1881,7 +1881,7 @@ def check_setup(
 ) -> dict:
     """Whether Autofit can run here, and how to fix what is missing.
 
-    The TabPFN token, Codex CLI, ChatGPT plan authorization, uv, and a writable
+    The TabPFN token, Codex CLI, agent authorization, uv, and a writable
     session root. Each check is `{name, ok, detail, fix}`; `ok` is all of them.
     `chatgpt` describes plan authorization; `tabpfn_tokens` asks the TabPFN API
     what the account has left.
@@ -1939,17 +1939,15 @@ def check_setup(
         f"Codex CLI at {codex}" if codex else "Codex CLI not found",
         "Install or update Codex CLI, then restart Codex Desktop.",
     )
-    from autofit.chatgpt_auth import status as chatgpt_status
+    from autofit.agent_auth import status as agent_auth_status
 
-    auth = chatgpt_status()
-    connected = auth.get("state") == "connected" and bool(auth.get("sharing"))
+    auth = agent_auth_status()
+    connected = bool(auth.get("connected"))
     check(
-        "chatgpt_plan_authorization",
+        "agent_authorization",
         connected,
-        f"ChatGPT plan usage connected ({auth.get('email') or 'account'})"
-        if connected
-        else "ChatGPT plan usage is not connected",
-        "Use connect_chatgpt and explicitly authorize eligible ChatGPT plan usage.",
+        str(auth["detail"]),
+        auth.get("fix"),
     )
     uv = shutil.which("uv")
     uv_version = program_version(uv) if uv else None
@@ -1985,7 +1983,7 @@ def check_setup(
         "ok": ok,
         "checks": checks,
         "text": text,
-        "chatgpt": auth,
+        "agent_auth": auth,
     }
     if asked is not None:
         # A refused token's answer says nothing about the account.

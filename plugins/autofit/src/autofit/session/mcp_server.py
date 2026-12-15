@@ -6,8 +6,9 @@
 Every tool is a `control.py` command. Sessions run in their own host processes, so
 a fit goes on when the client disconnects, and any tool (or the `autofit` CLI)
 can look in later. The TabPFN token is `TABPFN_TOKEN` in this server's environment
-or the one `autofit login` saved (`prerequisites.tabpfn_token`); the agent runs in
-The agent uses Codex app-server with explicitly authorized ChatGPT plan access.
+or the one `autofit login` saved (`prerequisites.tabpfn_token`). The agent uses
+Codex app-server with explicitly authorized ChatGPT plan access or an explicitly
+selected OpenAI API key.
 """
 
 from __future__ import annotations
@@ -723,16 +724,18 @@ def score_session(
 
 @_tool
 def check_setup() -> dict:
-    """Whether Autofit can run here: TabPFN setup and ChatGPT plan connection.
+    """Whether Autofit can run here: TabPFN setup and agent authorization.
 
     Call it before the setup questions of each new session, or when a start fails
     on setup; pass each failed check's `fix` on to the user in plain words. It
-    includes ChatGPT plan connection state and the TabPFN tokens left.
+    reports the selected agent provider and the TabPFN tokens left.
     """
+    from autofit.agent_auth import provider
     from autofit.chatgpt_auth import status as auth_status
 
     result = control.check_setup(_root, tabpfn_tokens=True)
-    result["chatgpt"] = auth_status()
+    if provider() == "chatgpt_plan":
+        result["chatgpt"] = auth_status()
     return result
 
 

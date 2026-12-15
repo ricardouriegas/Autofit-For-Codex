@@ -9,6 +9,15 @@ import pytest
 from autofit import chatgpt_auth as auth
 
 
+def test_status_without_saved_connection_is_disconnected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(auth, "_load", lambda: None)
+    monkeypatch.setattr(auth, "_LOGIN_STATUS", {"state": "disconnected"})
+
+    assert auth.status()["state"] == "disconnected"
+
+
 def test_dynamic_registration_finishes_with_issued_client_id(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

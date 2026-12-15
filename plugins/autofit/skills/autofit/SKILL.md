@@ -7,10 +7,12 @@ description: Run, review, pause, resume, and retrieve local Autofit tabular mode
 
 The current model is TabPFN-4.
 
-Use Autofit MCP tools for the full run lifecycle. First call `check_setup` and
-`chatgpt_connection_status`. If disconnected, explain that Codex worker usage
-requires explicit ChatGPT plan authorization and call `connect_chatgpt` only
-after the user agrees. ChatGPT plan usage and TabPFN API billing are separate.
+Use Autofit MCP tools for the full run lifecycle. First call `check_setup`.
+The experiment agent uses either explicitly authorized ChatGPT plan usage or
+the explicitly selected OpenAI API-key provider; explain which billing applies.
+When using ChatGPT, call `chatgpt_connection_status` and only call
+`connect_chatgpt` after the user agrees. ChatGPT plan usage and TabPFN API
+billing are separate.
 
 Before starting, discuss the target, meaning of one row, metric, validation
 strategy, possible leakage, and a bounded experiment budget. Do not silently

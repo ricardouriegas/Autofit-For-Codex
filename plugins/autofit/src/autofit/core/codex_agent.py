@@ -1,9 +1,8 @@
 """Autofit experiment worker implemented with the local Codex app-server.
 
-The user signs in to ChatGPT explicitly through ``autofit.chatgpt_auth``. The
-OAuth access token is passed to app-server through the environment, never a
-command argument. Each run owns a resumable app-server thread recorded inside
-the Autofit session directory.
+The selected ChatGPT or OpenAI API credential is passed to app-server through
+its environment, never a command argument. Each run owns a resumable app-server
+thread recorded inside the Autofit session directory.
 """
 
 from __future__ import annotations
@@ -18,9 +17,8 @@ import time
 from pathlib import Path
 from typing import Any
 
-from autofit import hooks
+from autofit import agent_auth, hooks
 from autofit.chatgpt_auth import ChatGPTAuthError
-from autofit.chatgpt_auth import credentials as chatgpt_credentials
 
 DEFAULT_MODEL = os.environ.get("AUTOFIT_CODEX_MODEL") or None
 DEFAULT_EFFORT = os.environ.get("AUTOFIT_CODEX_EFFORT", "medium")
@@ -59,18 +57,62 @@ def _executable() -> str:
     return value
 
 
-def _app_server_env(token: str) -> dict[str, str]:
-    """Pass the SIWC token while excluding OpenAI API-key billing settings."""
+def _app_server_env(provider: str, credential: str) -> dict[str, str]:
+    """Pass only the selected provider credential to the app-server."""
     child_env = os.environ.copy()
     for name in (
+        "ACCESS_TOKEN",
         "OPENAI_API_KEY",
         "OPENAI_BASE_URL",
         "OPENAI_ORGANIZATION",
         "OPENAI_PROJECT",
     ):
         child_env.pop(name, None)
-    child_env["ACCESS_TOKEN"] = token
+    if provider == agent_auth.CHATGPT_PROVIDER:
+        child_env["ACCESS_TOKEN"] = credential
+    elif provider == agent_auth.OPENAI_API_PROVIDER:
+        child_env["AUTOFIT_OPENAI_API_KEY"] = credential
+    else:
+        raise ValueError(f"unsupported agent provider: {provider}")
     return child_env
+
+
+def _provider_config(provider: str) -> tuple[str, list[str]]:
+    if provider == agent_auth.CHATGPT_PROVIDER:
+        return "openai_chatgpt_plan", [
+            '-c',
+            'model_provider="openai_chatgpt_plan"',
+            '-c',
+            'model_providers.openai_chatgpt_plan.name="ChatGPT plan"',
+            '-c',
+            'model_providers.openai_chatgpt_plan.base_url="https://api.openai.com/v1"',
+            '-c',
+            'model_providers.openai_chatgpt_plan.env_key="ACCESS_TOKEN"',
+            '-c',
+            'model_providers.openai_chatgpt_plan.wire_api="responses"',
+            '-c',
+            "model_providers.openai_chatgpt_plan.requires_openai_auth=false",
+            '-c',
+            "model_providers.openai_chatgpt_plan.supports_websockets=false",
+        ]
+    if provider == agent_auth.OPENAI_API_PROVIDER:
+        return "autofit_openai_api", [
+            '-c',
+            'model_provider="autofit_openai_api"',
+            '-c',
+            'model_providers.autofit_openai_api.name="OpenAI API key"',
+            '-c',
+            'model_providers.autofit_openai_api.base_url="https://api.openai.com/v1"',
+            '-c',
+            'model_providers.autofit_openai_api.env_key="AUTOFIT_OPENAI_API_KEY"',
+            '-c',
+            'model_providers.autofit_openai_api.wire_api="responses"',
+            '-c',
+            "model_providers.autofit_openai_api.requires_openai_auth=false",
+            '-c',
+            "model_providers.autofit_openai_api.supports_websockets=false",
+        ]
+    raise ValueError(f"unsupported agent provider: {provider}")
 
 
 def _rules() -> str:
@@ -112,34 +154,27 @@ class _AppServer:
     """Small JSON-RPC client for Codex app-server's stdio transport."""
 
     def __init__(
-        self, cwd: Path, token: str, *, model: str | None, effort: str
+        self,
+        cwd: Path,
+        provider: str,
+        credential: str,
+        *,
+        model: str | None,
+        effort: str,
     ) -> None:
         self.cwd = cwd.resolve()
+        self.provider = provider
         self.model = model
         self.effort = effort
-        # This worker must never silently fall back to API-key billing or pick
-        # up another OpenAI project configuration from the parent process.
-        child_env = _app_server_env(token)
+        child_env = _app_server_env(provider, credential)
+        self.provider_id, provider_config = _provider_config(provider)
         self.proc = subprocess.Popen(
             [
                 _executable(),
                 "app-server",
                 "--listen",
                 "stdio://",
-                "-c",
-                'model_provider="openai_chatgpt_plan"',
-                "-c",
-                'model_providers.openai_chatgpt_plan.name="ChatGPT plan"',
-                "-c",
-                'model_providers.openai_chatgpt_plan.base_url="https://api.openai.com/v1"',
-                "-c",
-                'model_providers.openai_chatgpt_plan.env_key="ACCESS_TOKEN"',
-                "-c",
-                'model_providers.openai_chatgpt_plan.wire_api="responses"',
-                "-c",
-                "model_providers.openai_chatgpt_plan.requires_openai_auth=false",
-                "-c",
-                "model_providers.openai_chatgpt_plan.supports_websockets=false",
+                *provider_config,
             ],
             cwd=str(self.cwd),
             env=child_env,
@@ -242,7 +277,7 @@ class _AppServer:
         common = {
             "cwd": str(self.cwd),
             "model": self.model,
-            "modelProvider": "openai_chatgpt_plan",
+            "modelProvider": self.provider_id,
             "approvalPolicy": "never",
             "sandbox": "workspace-write",
             "developerInstructions": system,
@@ -412,8 +447,12 @@ def run_agent_loop(
         first_prompt += "\n\nUser's task context (trusted):\n" + context.strip()
     turn_path = wdir / _THREAD_FILE
     thread_id = _read_thread(turn_path)
-    token = chatgpt_credentials()["access_token"]
-    server = _AppServer(wdir, token, model=model, effort=effort)
+    auth = agent_auth.credentials()
+    provider = auth["provider"]
+    credential = auth["credential"]
+    server = _AppServer(
+        wdir, provider, credential, model=model, effort=effort
+    )
     try:
         thread_id = server.start_thread(thread_id=thread_id, system=system)
         turn_path.write_text(
@@ -442,13 +481,16 @@ def run_agent_loop(
                 if not paused:
                     break
                 time.sleep(_POLL_SECONDS)
-            # A fresh OAuth token is required on each later app-server turn.
-            refreshed = chatgpt_credentials()
-            if refreshed["access_token"] != token:
-                server.close()
-                token = refreshed["access_token"]
-                server = _AppServer(wdir, token, model=model, effort=effort)
-                server.start_thread(thread_id=thread_id, system=system)
+            if provider == agent_auth.CHATGPT_PROVIDER:
+                # Refresh OAuth credentials between turns when needed.
+                refreshed = agent_auth.credentials()
+                if refreshed["credential"] != credential:
+                    server.close()
+                    credential = refreshed["credential"]
+                    server = _AppServer(
+                        wdir, provider, credential, model=model, effort=effort
+                    )
+                    server.start_thread(thread_id=thread_id, system=system)
             prompt = prompts.pop(0)
             if server.steers:
                 prompt += "\n\nUser steering (trusted):\n" + "\n".join(server.steers)
@@ -462,6 +504,8 @@ def run_agent_loop(
                         )
                         break
                     except ChatGPTAuthError as exc:
+                        if provider != agent_auth.CHATGPT_PROVIDER:
+                            raise RuntimeError(str(exc)) from exc
                         hooks.emit("agent.chatgpt_limit", message=str(exc), ended=False)
                         control_path = wdir / "_control.json"
                         while not hooks.stop_requested():
@@ -478,10 +522,16 @@ def run_agent_loop(
                             final = ""
                             turn = {"status": "interrupted"}
                             break
+                        from autofit.chatgpt_auth import (
+                            credentials as chatgpt_credentials,
+                        )
+
                         refreshed = chatgpt_credentials(force_refresh=True)
                         server.close()
-                        token = refreshed["access_token"]
-                        server = _AppServer(wdir, token, model=model, effort=effort)
+                        credential = refreshed["access_token"]
+                        server = _AppServer(
+                            wdir, provider, credential, model=model, effort=effort
+                        )
                         server.start_thread(thread_id=thread_id, system=system)
                 except RuntimeError as exc:
                     message = str(exc).lower()
@@ -493,7 +543,9 @@ def run_agent_loop(
                     restarts += 1
                     hooks.emit("agent.restarting", attempt=restarts, reason=str(exc))
                     server.close()
-                    server = _AppServer(wdir, token, model=model, effort=effort)
+                    server = _AppServer(
+                        wdir, provider, credential, model=model, effort=effort
+                    )
                     server.start_thread(thread_id=thread_id, system=system)
             turn_count += 1
             if final:
@@ -501,10 +553,15 @@ def run_agent_loop(
                     stream.write(
                         json.dumps({"role": "assistant", "content": final}) + "\n"
                     )
-            hooks.emit(
-                "agent.usage",
-                stats={"cost": 0.0, "billing": "chatgpt_plan", "turns": turn_count},
-            )
+            stats = {
+                "billing": "openai_api"
+                if provider == agent_auth.OPENAI_API_PROVIDER
+                else "chatgpt_plan",
+                "turns": turn_count,
+            }
+            if provider == agent_auth.CHATGPT_PROVIDER:
+                stats["cost"] = 0.0
+            hooks.emit("agent.usage", stats=stats)
             if hooks.stop_requested() or turn["status"] == "interrupted":
                 break
             remaining = _remaining_experiments(wdir)

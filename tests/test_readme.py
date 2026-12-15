@@ -6,12 +6,14 @@ ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "plugins" / "autofit"
 
 
-def test__readme__explains_separate_chatgpt_and_tabpfn_usage() -> None:
+def test__readme__explains_agent_providers_and_tabpfn_usage() -> None:
     readme = (PLUGIN / "README.md").read_text()
 
     assert "connect_chatgpt" in readme
     assert "TabPFN API is a separate service" in readme
-    assert "No API key fallback is used" in readme
+    assert "AUTOFIT_AGENT_PROVIDER=openai_api" in readme
+    assert "API key is never used as" in readme
+    assert "automatic fallback" in readme
     assert "autofit_dashboard" in readme
 
 
